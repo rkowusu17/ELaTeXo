@@ -1,3 +1,4 @@
+import re
 import pdfplumber
 import numpy as np
 from PIL import Image, ImageOps
@@ -8,6 +9,20 @@ from backend.utils.preprocessor import Preprocessor
 import logging
 
 logger = logging.getLogger("PDFProcessor")
+
+# ── Math-line detection ──────────────────────────────────────────────────────
+# Symbols that are unambiguous evidence of math on their own.
+_STRONG_MATH_SYMBOLS = set('=∑√≤≥≠±∫∏∞\\')
+_GREEK_LETTERS = set('αβγδεθλμπσφψωℓΓΔΘΛΣΦΨΩ')
+_FUNCTION_WORDS = ('lim', 'cos', 'sin', 'tan', 'cot', 'sec', 'csc', 'log', 'exp', 'ln')
+_FUNC_RE = re.compile(r'\b(?:' + '|'.join(_FUNCTION_WORDS) + r')\b', re.IGNORECASE)
+
+# A "+-*/^" counts as an algebraic operator only when it touches a digit on
+# at least one side, or is padded by whitespace on both sides — this is what
+# distinguishes "y - 2" / "c^2" from letter-operator-letter runs that occur
+# in ordinary hyphenated words, e.g. "multi-line" reads as "i-l" and would
+# otherwise trip a naive substring check.
+_OPERATOR_RE = re.compile(r'\d\s*[+\-*/^]\s*\S|\S\s*[+\-*/^]\s*\d|\s[+\-*/^]\s')
 
 
 # ---------------------------------------------------------------------------
@@ -44,9 +59,9 @@ class PDFProcessor:
       - TextSegment  for every non-math line (printed verbatim in the .tex)
       - EquationSegment for every detected math block (sent to OCR)
 
-    Math detection mirrors the approach validated in the project-h/Finals
-    scripts (correct_rec.py / math_ocr_all.py): keyword counting + font-size
-    guard + vertical-median bounding box.
+    Math detection: unambiguous symbol/function/Greek-letter check, or ≥2
+    algebraic-looking operators, plus a font-size guard. Bounding boxes are
+    the union of each line's own robust vertical extent (see calculate_bounds).
     """
 
     def __init__(
@@ -62,15 +77,6 @@ class PDFProcessor:
         self.MATH_LINE_HEIGHT_FACTOR = math_line_height_factor
         self.LINE_MERGE_THRESHOLD = line_merge_threshold
         self.FONT_SIZE_THRESHOLD = font_size_threshold
-
-        # Keywords from original Finals scripts — tuned for STEM PDFs
-        self.math_keywords = [
-            '=', '+', '-', '*', '/', '^', '_',
-            '∑', '√', '(', ')',
-            'lim', 'cos', 'sin', 'log', 'exp',
-            'α', 'β', 'γ', 'δ', 'θ', 'λ', 'μ', 'σ', 'ω', 'ℓ',
-            '\\',
-        ]
 
     # ------------------------------------------------------------------
     # Public API
@@ -89,7 +95,7 @@ class PDFProcessor:
         with pdfplumber.open(pdf_path) as pdf:
             for page_idx, page in enumerate(pdf.pages):
                 page_num = page_idx + 1
-                chars = self._valid_chars(page.chars)
+                chars = self.get_valid_chars(page.chars)
                 page_segments = self._process_page(page, page_num, chars)
                 segments.extend(page_segments)
 
@@ -148,7 +154,7 @@ class PDFProcessor:
             if not line_text:
                 continue
 
-            if not self._is_math_line(line_text):
+            if not self.is_math_line(line_text):
                 # Plain text — flush any pending math block first
                 flush_math_block()
                 segments.append(TextSegment(page=page_num, text=line_text))
@@ -167,6 +173,16 @@ class PDFProcessor:
                 segments.append(TextSegment(page=page_num, text=line_text))
                 continue
 
+            # A prose label sharing the physical line with its equation
+            # (e.g. "Euler's identity: e^(i*pi) + 1 = 0") is out of
+            # distribution for the OCR model as a single crop — split it
+            # so the label is emitted as plain text and only the equation
+            # portion gets cropped and sent to OCR.
+            label, line_chars, line_text, min_x0 = self._split_label_prefix(line_text, line_chars)
+            if label:
+                flush_math_block()
+                segments.append(TextSegment(page=page_num, text=label))
+
             avg_size = mean(c["size"] for c in line_chars)
             if avg_size < self.FONT_SIZE_THRESHOLD:
                 flush_math_block()
@@ -179,12 +195,12 @@ class PDFProcessor:
                 current_top = min(c["top"] for c in line_chars)
                 # If vertical gap is within threshold, bind them together
                 if (current_top - last_bottom) <= (avg_size * self.LINE_MERGE_THRESHOLD):
-                    pending_math.append({"line": line_text, "chars": line_chars})
+                    pending_math.append({"line": line_text, "chars": line_chars, "min_x0": min_x0})
                     continue
                 else:
                     flush_math_block()
 
-            pending_math.append({"line": line_text, "chars": line_chars})
+            pending_math.append({"line": line_text, "chars": line_chars, "min_x0": min_x0})
 
         # Flush anything remaining
         flush_math_block()
@@ -206,9 +222,8 @@ class PDFProcessor:
         EquationSegment.  Returns None if the crop fails.
         """
         try:
-            all_chars = [c for entry in block for c in entry["chars"]]
-            x0, top, x1, bottom = self._calculate_bounds(
-                all_chars, page.width, page.height
+            x0, top, x1, bottom = self.calculate_bounds(
+                block, page.width, page.height
             )
 
             # Bounds sanity check
@@ -254,11 +269,70 @@ class PDFProcessor:
     # Helpers
     # ------------------------------------------------------------------
 
-    def _is_math_line(self, line: str) -> bool:
-        """Return True when the line contains ≥2 math keywords."""
-        return sum(kw in line for kw in self.math_keywords) >= 2
+    def _split_label_prefix(
+        self, line_text: str, line_chars: List[dict]
+    ) -> Tuple[Optional[str], List[dict], str, Optional[float]]:
+        """
+        Detect a "<prose label>: <equation>" pattern on one physical line
+        (e.g. "Euler's identity: e^(i*pi) + 1 = 0") and split it in two.
 
-    def _valid_chars(self, chars: List[dict]) -> List[dict]:
+        Returns (label, chars, text, min_x0). If the line doesn't match
+        the pattern, label and min_x0 are None and chars/text are returned
+        unchanged. If it does, label is the prose prefix (for its own
+        TextSegment), chars/text are narrowed to just the equation portion
+        — geometry-based (character x-position), not string slicing, so
+        word spacing in the label is preserved and the equation crop is
+        tight — and min_x0 is the colon's right edge: a hard left boundary
+        that calculate_bounds must not pad past, since the label sits
+        immediately adjacent with no gap to absorb padding into.
+        """
+        if ":" not in line_text:
+            return None, line_chars, line_text, None
+
+        prefix_text, _, suffix_text = line_text.partition(":")
+        prefix_text = (prefix_text + ":").strip()
+        suffix_text = suffix_text.strip()
+
+        if not suffix_text:
+            return None, line_chars, line_text, None
+        # Only split when the shape is unambiguous: prefix reads as prose,
+        # suffix reads as math. Ratio-style math ("a : b = c") won't match
+        # since the prefix itself would pass is_math_line and get rejected.
+        if self.is_math_line(prefix_text) or not self.is_math_line(suffix_text):
+            return None, line_chars, line_text, None
+
+        colon_chars = [c for c in line_chars if c.get("text") == ":"]
+        if not colon_chars:
+            return None, line_chars, line_text, None
+        colon = min(colon_chars, key=lambda c: c["x0"])
+        suffix_chars = [c for c in line_chars if c["x0"] > colon["x1"]]
+        if not suffix_chars:
+            return None, line_chars, line_text, None
+
+        return prefix_text, suffix_chars, suffix_text, colon["x1"]
+
+    def is_math_line(self, line: str) -> bool:
+        """
+        A line counts as math if it has an unambiguous symbol (=, ∫, a Greek
+        letter, a LaTeX-style backslash, ...), a recognizable function name
+        (sin, log, lim, ...), or at least two algebraic-looking operators.
+
+        "Algebraic-looking" means the operator touches a digit on at least
+        one side, or is padded by whitespace — this is what keeps ordinary
+        hyphenated words and parenthetical asides (e.g. "Equation 3
+        (multi-line):", which naively contains '(', ')' and the '-' in
+        "multi-line") from being misread as math and dragged into an
+        equation crop.
+        """
+        if not line:
+            return False
+        if any((ch in _STRONG_MATH_SYMBOLS) or (ch in _GREEK_LETTERS) for ch in line):
+            return True
+        if _FUNC_RE.search(line):
+            return True
+        return len(_OPERATOR_RE.findall(line)) >= 2
+
+    def get_valid_chars(self, chars: List[dict]) -> List[dict]:
         """Keep only characters that have usable size and position data."""
         return [
             c for c in chars
@@ -266,32 +340,63 @@ class PDFProcessor:
             and all(k in c for k in ("x0", "x1", "top", "bottom"))
         ]
 
-    def _calculate_bounds(
+    def calculate_bounds(
         self,
-        all_chars: List[dict],
+        block: List[dict],
         page_width: float,
         page_height: float,
     ) -> Tuple[float, float, float, float]:
         """
-        Compute a tight bounding box for a list of characters.
-        Horizontal padding: 10 % of width (min 20 pt).
-        Vertical extent: ±1.5× median font size around the median centre.
-        """
-        sizes = [c["size"] for c in all_chars if isinstance(c.get("size"), (int, float))]
-        avg_size = median(sizes) if sizes else self.FONT_SIZE_THRESHOLD
+        Compute a bounding box that encloses every line in the block.
 
-        # Horizontal
+        Horizontal: min/max char edges across the whole block, padded 10% of
+        width (min 20pt) — a multi-line equation can be wider than any single
+        line (e.g. an aligned system), so the union across all lines is right.
+
+        Vertical: each line gets its own extent first — median centre of
+        that line's characters, ± a font-size-scaled span, which stays
+        robust to sub/superscript outliers within that one line — and the
+        box is the union of every line's extent. This replaced a version
+        that computed one character-count-weighted median across every char
+        in the block combined: on a multi-line block that biased the box
+        toward whichever line had the most characters and clipped every
+        other line to nothing.
+        """
+        all_chars = [c for entry in block for c in entry["chars"]]
+        if not all_chars:
+            raise ValueError("calculate_bounds: block contains no characters")
+
+        # Horizontal — union across the whole block
         cx0 = min(c["x0"] for c in all_chars)
         cx1 = max(c["x1"] for c in all_chars)
         h_pad = max(20, int(0.10 * (cx1 - cx0)))
         x0 = max(cx0 - h_pad, 0)
         x1 = min(cx1 + h_pad, page_width)
 
-        # Vertical (median-centre approach — robust to superscripts/subscripts)
-        centres = [(c["top"] + c["bottom"]) / 2 for c in all_chars]
-        median_centre = np.median(centres)
-        v_span = avg_size * self.MATH_LINE_HEIGHT_FACTOR
-        top = max(median_centre - v_span, 0)
-        bottom = min(median_centre + v_span, page_height)
+        # A line that was split off from a same-line prose label (see
+        # _split_label_prefix) carries a hard left boundary — the label
+        # sits immediately adjacent with no gap, so padding must not cross
+        # back past it or the crop bleeds label text into the equation.
+        min_x0_hints = [entry["min_x0"] for entry in block if entry.get("min_x0") is not None]
+        if min_x0_hints:
+            x0 = max(x0, max(min_x0_hints))
+
+        # Vertical — union of each line's own robust extent
+        line_tops: List[float] = []
+        line_bottoms: List[float] = []
+        for entry in block:
+            line_chars = entry["chars"]
+            if not line_chars:
+                continue
+            sizes = [c["size"] for c in line_chars if isinstance(c.get("size"), (int, float))]
+            line_size = median(sizes) if sizes else self.FONT_SIZE_THRESHOLD
+            centres = [(c["top"] + c["bottom"]) / 2 for c in line_chars]
+            line_centre = np.median(centres)
+            v_span = line_size * self.MATH_LINE_HEIGHT_FACTOR
+            line_tops.append(line_centre - v_span)
+            line_bottoms.append(line_centre + v_span)
+
+        top = max(min(line_tops), 0)
+        bottom = min(max(line_bottoms), page_height)
 
         return x0, top, x1, bottom

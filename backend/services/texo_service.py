@@ -6,7 +6,9 @@ import logging
 
 
 # Lazily load Texo components to match the exact demo code pattern.
-# This requires the `texo` package to be installed natively via pip install -e /content/Texo
+# Requires the `texo` package (see Texo/ — installed via
+# `uv pip install -e .\Texo`, or in Docker: pip install --no-deps ./Texo
+# plus hydra-core/omegaconf/albumentations, see Dockerfile).
 def _get_image_processor():
     from texo.data.processor import EvalMERImageProcessor
     return EvalMERImageProcessor(image_size={"width": 384, "height": 384})
@@ -21,8 +23,8 @@ class TexoService:
     locally.  The model path defaults to './model' but can be overridden
     via the TEXO_MODEL_PATH environment variable.
 
-    No separate texo package installation is required — the image
-    processor is implemented in-house (see TexoImageProcessor above).
+    Requires the `texo` package (Texo/) at runtime — see _get_image_processor
+    below for what it's used for and how it's installed.
     """
 
     def __init__(self, model_path: str = "./model"):
@@ -104,5 +106,21 @@ class TexoService:
         # 3. Specific garbage tokens from the user's screenshot
         if text.count("~") > 20:
             return True
+
+        # 4. Spelled-out word: the model emits an ordinary word as a run
+        # of isolated single-character tokens (e.g. "E u l e r s" instead
+        # of recognizing "Eulers" as one word, or math altogether). A real
+        # equation always has an operator/symbol between distinct
+        # single-letter variables, so 4+ bare single-letter tokens in a
+        # row with nothing but whitespace between them isn't normal math —
+        # it's the model hallucinating a spelled-out word letter by letter.
+        run = 0
+        for token in parts:
+            if len(token) == 1 and token.isalpha():
+                run += 1
+                if run >= 4:
+                    return True
+            else:
+                run = 0
 
         return False

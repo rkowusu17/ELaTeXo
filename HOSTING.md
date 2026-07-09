@@ -4,16 +4,25 @@ A step-by-step path from your local FastAPI server to a public HTTPS URL you can
 point the ELaTeXo frontend at. Written against this repo as it stands today —
 CPU-only Texo model, Pix2Tex fallback, `/upload` + `/upload_image` + `/health`.
 
+**Backend and frontend are deployed as two entirely separate services.** They
+share a repo but nothing else at deploy time: `.dockerignore` excludes
+`frontend/` from the backend's Docker build (step 2), so the backend image
+never contains a byte of frontend code, and vice versa — the frontend build
+never touches `backend/` or `model/`. The only thing that connects them at
+runtime is a URL: the frontend calls the backend's public HTTPS endpoint over
+the network, the same way it would call any third-party API. Neither knows or
+cares where the other is hosted.
+
 ## Contents
 
 1. [Prep the repo for deployment](#1-prep-the-repo-for-deployment)
 2. [Containerize the backend](#2-containerize-the-backend)
 3. [Test the image locally](#3-test-the-image-locally)
 4. [Push to GitHub](#4-push-to-github)
-5. [Deploy on Render](#5-deploy-on-render)
-6. [Verify the live deployment](#6-verify-the-live-deployment)
+5. [Deploy the backend on Render](#5-deploy-the-backend-on-render)
+6. [Verify the live backend](#6-verify-the-live-backend)
 7. [Lock down CORS](#7-lock-down-cors)
-8. [Point the frontend at it](#8-point-the-frontend-at-it)
+8. [Deploy the frontend separately (Vercel)](#8-deploy-the-frontend-separately-vercel)
 9. [Alternative hosts](#alternative-hosts)
 10. [Gotchas specific to this backend](#gotchas-specific-to-this-backend)
 
@@ -129,7 +138,7 @@ git push -u origin main
 
 ---
 
-## 5. Deploy on Render
+## 5. Deploy the backend on Render
 
 Recommended for this project specifically: Render builds straight from a
 `Dockerfile`, gives you free HTTPS on a stable subdomain, and its Starter plan
@@ -151,7 +160,7 @@ too — see the comparison below if you'd rather use one of those.
 
 ---
 
-## 6. Verify the live deployment
+## 6. Verify the live backend
 
 Render gives you a URL like `https://texo-backend.onrender.com`. Confirm it
 end-to-end:
@@ -180,19 +189,39 @@ app.add_middleware(
 
 ---
 
-## 8. Point the frontend at it
+## 8. Deploy the frontend separately (Vercel)
 
-`frontend/lib/api.ts` already reads `NEXT_PUBLIC_API_URL` with a
-`localhost:8000` fallback — nothing to change in code. Add an env file:
+This is a fully independent deployment — separate host, separate build, separate
+URL. Vercel is the natural fit since it's built by the Next.js team and needs
+zero config for an App Router project like this one.
 
-```bash
-# frontend/.env.local
-NEXT_PUBLIC_API_URL=https://texo-backend.onrender.com
-```
+1. Sign in at [vercel.com](https://vercel.com) → **Add New** → **Project**.
+2. Import the same `project-H-Texo` GitHub repo (the one from step 4).
+3. Vercel scans the repo root and won't find a Next.js app there — set
+   **Root Directory** to `frontend`. This is what makes the frontend build
+   see only `frontend/` and stay ignorant of `backend/`, `model/`, or the
+   Dockerfile, exactly mirroring how the backend build stays ignorant of
+   `frontend/`.
+4. Framework Preset should auto-detect as **Next.js**. Build command
+   (`next build`) and output are handled automatically.
+5. Under **Environment Variables**, add:
 
-Set the same variable in whatever hosts the frontend (Vercel → Project Settings
-→ Environment Variables). `NEXT_PUBLIC_*` vars are inlined at build time, so
-redeploy the frontend after changing it.
+   ```
+   NEXT_PUBLIC_API_URL=https://texo-backend.onrender.com
+   ```
+
+   (your actual Render URL from step 6). `frontend/lib/api.ts` already reads
+   this with a `localhost:8000` fallback, so no code change is needed.
+6. Click **Deploy**. You'll get a URL like
+   `https://project-h-texo.vercel.app` — that's the frontend, live,
+   completely independent of wherever the backend runs.
+7. Go back to step 7 and put this exact Vercel URL into the backend's
+   `allow_origins` list, then redeploy the backend so CORS allows it.
+
+From here, redeploying one side never touches the other: pushing a backend fix
+triggers only Render to rebuild; pushing a frontend fix triggers only Vercel.
+`NEXT_PUBLIC_*` vars are inlined at build time, so if you ever change
+`NEXT_PUBLIC_API_URL` again, redeploy the frontend for it to take effect.
 
 ---
 

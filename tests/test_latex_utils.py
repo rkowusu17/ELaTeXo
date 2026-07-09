@@ -6,6 +6,7 @@ Tests for backend/utils/latex_utils.py
 - Verifies is_valid_latex edge cases
 """
 
+import re
 import pytest
 from backend.utils.latex_utils import LatexUtils
 
@@ -42,6 +43,54 @@ class TestPostprocess:
         latex = r"\int_0^\infty e^{-x} dx = 1"
         result = LatexUtils.postprocess(latex)
         assert result == latex
+
+
+class TestWrapTextRuns:
+    def test_single_connector_word_wrapped(self):
+        result = LatexUtils.wrap_text_runs("x > 0 if y < 1")
+        assert r"\text{if}" in result
+        assert "x > 0" in result
+        assert "y < 1" in result
+
+    def test_multi_word_phrase_wrapped_as_one_span(self):
+        result = LatexUtils.wrap_text_runs("for all x in S")
+        assert r"\text{for all}" in result
+        assert r"\text{in}" in result
+
+    def test_variables_not_swallowed_by_surrounding_phrase(self):
+        result = LatexUtils.wrap_text_runs("for all x in S")
+        # x and S must stay bare (italic math), not merged into \text{...}
+        assert re.search(r"\\text\{[^}]*\bx\b[^}]*\}", result) is None
+        assert re.search(r"\\text\{[^}]*\bS\b[^}]*\}", result) is None
+
+    def test_single_letter_variables_untouched(self):
+        assert LatexUtils.wrap_text_runs("a + b = c") == "a + b = c"
+
+    def test_differentials_not_wrapped(self):
+        # "dx"/"dy" are 2-letter tokens, not connector words — must stay bare
+        result = LatexUtils.wrap_text_runs(r"\int dx dy")
+        assert r"\text{dx}" not in result
+        assert r"\text{dy}" not in result
+
+    def test_escaped_command_untouched(self):
+        latex = r"\sin(x) = 0"
+        assert LatexUtils.wrap_text_runs(latex) == latex
+
+    def test_existing_text_not_double_wrapped(self):
+        latex = r"\text{hello world} + x"
+        assert LatexUtils.wrap_text_runs(latex) == latex
+
+    def test_empty_string(self):
+        assert LatexUtils.wrap_text_runs("") == ""
+
+    def test_caption_style_phrase(self):
+        result = LatexUtils.wrap_text_runs("a + b = c where c is the hypotenuse")
+        assert r"\text{where}" in result
+        assert r"\text{is the hypotenuse}" in result
+
+    def test_postprocess_applies_wrapping(self):
+        result = LatexUtils.postprocess("x = 1 if y = 2")
+        assert r"\text{if}" in result
 
 
 class TestIsValidLatex:

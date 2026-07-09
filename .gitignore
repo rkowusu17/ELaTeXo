@@ -7,7 +7,10 @@ __pycache__/
 # Backend runtime output
 outputs/*.pdf
 outputs/*.tex
-!outputs/.gitkeep
+!outputs/.gitkeep 
+outputs/images/
+outputs 
+
 
 # Frontend (has its own .gitignore too, this covers root-level runs)
 frontend/node_modules/
@@ -16,4 +19,6 @@ frontend/.next/
 # Editor / OS
 .vscode/
 .DS_Store
-Thumbs.db
+Thumbs.db 
+
+HOSTING.md

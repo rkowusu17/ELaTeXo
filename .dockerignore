@@ -1,7 +1,6 @@
 .venv
 node_modules
 frontend
-Texo
 tests
 outputs
 .git
@@ -11,3 +10,20 @@ colab_upload.zip
 __pycache__
 *.pyc
 .pytest_cache
+
+# Texo/ is a full training repo — backend only needs the texo package's
+# source (see Dockerfile), not its own venv, notebooks, configs, or data.
+Texo/.git
+Texo/.venv
+Texo/.vscode
+Texo/data/dataset
+Texo/data/tokenizer
+Texo/data/unimernet_tokenizer
+Texo/data/unimernet_tokenizer_distill
+Texo/model
+Texo/TechnoSelection
+Texo/assets
+Texo/config
+Texo/main.py
+Texo/*.ipynb
+Texo/**/__pycache__
