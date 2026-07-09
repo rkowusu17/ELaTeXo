@@ -1,0 +1,13 @@
+.venv
+node_modules
+frontend
+Texo
+tests
+outputs
+.git
+.github
+*.ipynb
+colab_upload.zip
+__pycache__
+*.pyc
+.pytest_cache

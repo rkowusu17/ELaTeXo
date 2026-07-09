@@ -1,0 +1,20 @@
+# ── Core backend ──────────────────────────────────────────────────────────────
+fastapi
+uvicorn[standard]
+python-multipart
+pdfplumber
+torch
+torchvision
+transformers
+huggingface_hub
+pix2tex
+opencv-python
+numpy
+pillow
+pydantic
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest
+pytest-asyncio
+httpx                 # required by FastAPI TestClient
+reportlab             # used by tests/fixtures/generate_sample_pdf.py
