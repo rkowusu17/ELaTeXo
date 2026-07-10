@@ -11,9 +11,18 @@ import logging
 logger = logging.getLogger("PDFProcessor")
 
 # ── Math-line detection ──────────────────────────────────────────────────────
-# Symbols that are unambiguous evidence of math on their own.
-_STRONG_MATH_SYMBOLS = set('=∑√≤≥≠±∫∏∞\\')
+# Symbols that only ever occur in LaTeX/math notation, never in plain English
+# prose — these force a math classification regardless of how much prose
+# surrounds them.
+_VERY_STRONG_MATH_SYMBOLS = set('∑√≤≥≠±∫∏∞\\')
 _GREEK_LETTERS = set('αβγδεθλμπσφψωℓΓΔΘΛΣΦΨΩ')
+# '=' is common in genuine math-only lines ("x = 5 + 3") but just as common
+# in ordinary sentences describing a result ("Since a = b, both terms
+# cancel..."). One occurrence isn't enough evidence on its own — see the
+# prose-word check in is_math_line, which is what actually decides whether a
+# lone '=' means "this whole line is an equation" or "this is a sentence
+# that happens to mention one".
+_WEAK_MATH_SYMBOLS = set('=')
 _FUNCTION_WORDS = ('lim', 'cos', 'sin', 'tan', 'cot', 'sec', 'csc', 'log', 'exp', 'ln')
 _FUNC_RE = re.compile(r'\b(?:' + '|'.join(_FUNCTION_WORDS) + r')\b', re.IGNORECASE)
 
@@ -23,6 +32,13 @@ _FUNC_RE = re.compile(r'\b(?:' + '|'.join(_FUNCTION_WORDS) + r')\b', re.IGNORECA
 # in ordinary hyphenated words, e.g. "multi-line" reads as "i-l" and would
 # otherwise trip a naive substring check.
 _OPERATOR_RE = re.compile(r'\d\s*[+\-*/^]\s*\S|\S\s*[+\-*/^]\s*\d|\s[+\-*/^]\s')
+
+# A line with 4+ real English words (letters-only, 3+ chars, punctuation
+# stripped) reads as a sentence, not an equation — real equation lines are
+# almost entirely single-letter variables, digits, and symbols. This is what
+# stops a whole paragraph from being swallowed into one "equation" crop just
+# because it happens to contain a single inline "=" or "-".
+_PROSE_WORD_MIN_COUNT = 4
 
 
 # ---------------------------------------------------------------------------
@@ -320,9 +336,17 @@ class PDFProcessor:
 
     def is_math_line(self, line: str) -> bool:
         """
-        A line counts as math if it has an unambiguous symbol (=, ∫, a Greek
-        letter, a LaTeX-style backslash, ...), a recognizable function name
-        (sin, log, lim, ...), or at least two algebraic-looking operators.
+        A line counts as math if it has a LaTeX-exclusive symbol (∫, a Greek
+        letter, a backslash, ...) or a recognizable function name (sin, log,
+        lim, ...) — those never occur in plain prose, so they always win.
+
+        Otherwise (a line '=' or algebraic-looking operators), a line with
+        4+ real English words is a sentence that merely mentions some math,
+        not a math line itself, and is rejected — this is what stops an
+        entire prose paragraph from being swallowed into one "equation" crop
+        just because it contains a single inline "=" (e.g. "Since a = b,
+        both terms cancel and the result follows directly from the
+        theorem.").
 
         "Algebraic-looking" means the operator touches a digit on at least
         one side, or is padded by whitespace — this is what keeps ordinary
@@ -333,11 +357,29 @@ class PDFProcessor:
         """
         if not line:
             return False
-        if any((ch in _STRONG_MATH_SYMBOLS) or (ch in _GREEK_LETTERS) for ch in line):
+        if any((ch in _VERY_STRONG_MATH_SYMBOLS) or (ch in _GREEK_LETTERS) for ch in line):
             return True
         if _FUNC_RE.search(line):
             return True
+
+        if self._prose_word_count(line) >= _PROSE_WORD_MIN_COUNT:
+            return False
+
+        if any(ch in _WEAK_MATH_SYMBOLS for ch in line):
+            return True
         return len(_OPERATOR_RE.findall(line)) >= 2
+
+    @staticmethod
+    def _prose_word_count(line: str) -> int:
+        """Count tokens that read as real English words: letters-only,
+        3+ characters, after stripping surrounding punctuation. A bare
+        variable name like "b," or "x" doesn't count; "theorem." does."""
+        count = 0
+        for token in line.split():
+            word = token.strip(".,;:!?()[]{}\"'")
+            if len(word) >= 3 and word.isalpha():
+                count += 1
+        return count
 
     def get_valid_chars(self, chars: List[dict]) -> List[dict]:
         """Keep only characters that have usable size and position data."""

@@ -41,6 +41,20 @@ class TestIsMathLine:
     def test_empty_string(self, processor):
         assert processor.is_math_line("") is False
 
+    def test_prose_sentence_with_inline_equals_rejected(self, processor):
+        # A real sentence that happens to mention an equality shouldn't be
+        # swallowed whole into an equation crop just because of one '='.
+        line = "Since a = b, both terms cancel and the result follows directly from the theorem."
+        assert processor.is_math_line(line) is False
+
+    def test_prose_sentence_with_padded_hyphens_rejected(self, processor):
+        line = "This experiment shows that temperature and pressure - two independent variables - both affect volume."
+        assert processor.is_math_line(line) is False
+
+    def test_short_equals_line_still_detected(self, processor):
+        # Too few real words to read as a sentence -> still math.
+        assert processor.is_math_line("f(1) = 2") is True
+
     def test_multiple_operators(self, processor):
         assert processor.is_math_line("a + b - c * d = 0") is True
 
