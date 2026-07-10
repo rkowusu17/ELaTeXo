@@ -15,9 +15,17 @@ class Orchestrator:
         self.logger = logging.getLogger("Orchestrator")
 
     def load_models(self):
-        """Pre-warm both models (startup hook)."""
+        """
+        Pre-warm Texo (startup hook) — Pix2Tex is deliberately NOT loaded
+        here. It's a fallback used only when Texo's output looks invalid,
+        so eagerly loading it at startup means paying its full memory cost
+        on every deploy regardless of whether it's ever actually used.
+        Pix2TexService.predict() already lazy-loads on first real call
+        (see pix2tex_service.py), so this just leaves that as the only
+        load path — first fallback request pays a one-time load cost
+        instead of every container start paying it upfront.
+        """
         self.texo_service.load_model()
-        self.pix2tex_service.load_model()
 
     async def predict_with_fallback(self, image: Image.Image) -> Dict[str, Any]:
         """
