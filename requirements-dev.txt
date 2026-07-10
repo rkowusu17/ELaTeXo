@@ -1,0 +1,8 @@
+# ── Test-only deps — never installed in the production Docker image ───────────
+# Local dev / CI: pip install -r requirements-dev.txt (pulls in requirements.txt too)
+-r requirements.txt
+
+pytest
+pytest-asyncio
+httpx                 # required by FastAPI TestClient
+reportlab             # used by tests/fixtures/generate_sample_pdf.py

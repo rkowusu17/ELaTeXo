@@ -1,8 +1,9 @@
 FROM python:3.12-slim
 
-# System libraries needed by opencv-python / pillow at runtime
+# libglib2.0-0 for opencv-python-headless / pillow at runtime. libgl1 (OpenGL)
+# isn't needed — that's only required by the GUI-capable opencv-python build,
+# which nothing in this codebase uses (verified: no cv2.imshow/GUI calls).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 

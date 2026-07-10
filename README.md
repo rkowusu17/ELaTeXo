@@ -89,7 +89,9 @@ To create a single, unified virtual environment for the entire project, run the 
 python -m uv venv .venv --python 3.12
 
 # 2. Install the backend requirements natively (bypasset terminal path issues!)
-python -m uv pip install -r requirements.txt --python .\.venv
+# requirements-dev.txt pulls in requirements.txt too, plus pytest/reportlab for
+# the test suite — the Docker image only installs requirements.txt (see Dockerfile).
+python -m uv pip install -r requirements-dev.txt --python .\.venv
 
 # 3. Install the sub-folder Texo module into this environment locally
 python -m uv pip install -e .\Texo --python .\.venv

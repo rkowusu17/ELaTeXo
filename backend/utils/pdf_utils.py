@@ -66,12 +66,19 @@ class PDFProcessor:
 
     def __init__(
         self,
-        resolution: int = 600,
+        resolution: int = 200,
         padding: int = 25,
         math_line_height_factor: float = 0.8,
         line_merge_threshold: float = 0.7,
         font_size_threshold: float = 10,
     ):
+        # Preprocessor.preprocess_image() downsizes every crop to 384px
+        # tall regardless of source resolution, so rendering PDF crops at a
+        # high DPI just burns memory that gets thrown away immediately —
+        # and memory scales with the *square* of DPI. 200 DPI still gives
+        # a ~0.5in-tall equation crop 100px+ of source detail (comfortably
+        # above what a 384px final target needs) at a fraction of the
+        # memory of the old 600 DPI default (9x less per crop).
         self.RESOLUTION = resolution
         self.PADDING = padding
         self.MATH_LINE_HEIGHT_FACTOR = math_line_height_factor

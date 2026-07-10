@@ -1,4 +1,4 @@
-# ── Core backend ──────────────────────────────────────────────────────────────
+# ── Core backend (runtime — this is what the Docker image installs) ───────────
 fastapi
 uvicorn[standard]
 python-multipart
@@ -8,13 +8,7 @@ torchvision
 transformers
 huggingface_hub
 pix2tex
-opencv-python
+opencv-python-headless
 numpy
 pillow
 pydantic
-
-# ── Testing ───────────────────────────────────────────────────────────────────
-pytest
-pytest-asyncio
-httpx                 # required by FastAPI TestClient
-reportlab             # used by tests/fixtures/generate_sample_pdf.py

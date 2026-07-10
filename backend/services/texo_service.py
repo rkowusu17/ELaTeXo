@@ -1,6 +1,5 @@
 import torch
 from transformers import VisionEncoderDecoderModel, AutoTokenizer
-from torchvision import transforms
 from PIL import Image
 import logging
 
