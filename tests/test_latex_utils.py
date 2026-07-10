@@ -44,6 +44,16 @@ class TestPostprocess:
         result = LatexUtils.postprocess(latex)
         assert result == latex
 
+    def test_mathsf_wrapping_stripped(self):
+        result = LatexUtils.postprocess(r"\mathsf { E } = \mathsf { m } ^ { \star } \mathsf { c } ^ { \wedge 2 }")
+        assert "\\mathsf" not in result
+        assert result == r"E = m ^ { \star } c ^ { \wedge 2 }"
+
+    def test_mathsf_multiple_occurrences_all_stripped(self):
+        result = LatexUtils.postprocess(r"\mathsf{a} + \mathsf{b} = \mathsf{c}")
+        assert "\\mathsf" not in result
+        assert result == "a + b = c"
+
 
 class TestWrapTextRuns:
     def test_single_connector_word_wrapped(self):

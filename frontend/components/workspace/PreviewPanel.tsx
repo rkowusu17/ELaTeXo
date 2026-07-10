@@ -10,73 +10,54 @@ interface PreviewPanelProps {
   latex: string;
 }
 
+// Matches a whole \[ ... \] display-math block or a whole align/align*
+// environment, so we can walk the document and pull these out in place.
+const MATH_BLOCK_RE = /\\\[[\s\S]*?\\\]|\\begin\{align\*?\}[\s\S]*?\\end\{align\*?\}/g;
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export default function PreviewPanel({ latex }: PreviewPanelProps) {
-  
+
   // Extract and process mathematical chunks for live KaTeX layout
   const renderedContent = useMemo(() => {
     if (!latex) return "";
 
     try {
-      // Clean comments and find equations
-      const body = extractDocumentBody(latex);
-      
-      // Match inline math \( ... \) and display math \[ ... \]
-      // For simple previewing, we can parse sections, or look for LaTeX environments.
-      // If we find an environment block, let's render it directly with KaTeX.
-      let html = "";
-      
-      // Look for align, align*, equation, math equations, or render block verbatim
-      if (body.includes("\\[") || body.includes("\\begin{align*}") || body.includes("\\begin{equation}")) {
-        // Parse math chunks
-        const displayMathRegex = /\\\[([\s\S]*?)\\\]/g;
-        const alignRegex = /\\begin\{align\*?\}[\s\S]*?\\end\{align\*?\}/g;
-        
-        let match;
-        const matches: string[] = [];
-        
-        // Find match segments
-        const searchBody = body.replace(/%[\s\S]*?\n/g, ""); // strip comments
-        
-        // Display equation check
-        const mathBlocks = searchBody.match(/\\\[([\s\S]*?)\\\]|\\begin\{align\*?\}[\s\S]*?\\end\{align\*?\}/g);
-        
-        if (mathBlocks && mathBlocks.length > 0) {
-          mathBlocks.forEach((block) => {
-            let formula = block;
-            if (block.startsWith("\\[")) {
-              formula = block.substring(2, block.length - 2);
-            }
-            try {
-              const parsed = katex.renderToString(formula.trim(), {
-                displayMode: true,
-                throwOnError: false,
-              });
-              matches.push(`<div class="math-block py-4 overflow-x-auto">${parsed}</div>`);
-            } catch (err) {
-              matches.push(`<div class="text-red-400 text-xs py-2">KaTeX rendering error</div>`);
-            }
-          });
-          html = matches.join("");
-        } else {
-          // Render plain lines
-          html = `<p class="text-xs text-white/55">${body.replace(/\n/g, "<br/>")}</p>`;
-        }
-      } else {
-        // Fallback: render the entire stripped text as a block
-        const cleanFormula = body
-          .replace(/%[\s\S]*?\n/g, "")
-          .replace(/\\documentclass\{article\}|\\usepackage\{[\s\S]*?\}|\\begin\{document\}|\\end\{document\}/g, "")
-          .trim();
-        
-        if (cleanFormula) {
-          html = katex.renderToString(cleanFormula, {
-            displayMode: true,
-            throwOnError: false,
-          });
-        }
-      }
+      const body = extractDocumentBody(latex).replace(/%[^\n]*\n?/g, ""); // strip comments
 
-      return html;
+      // Walk the body as alternating [text, mathBlock, text, mathBlock, ...]
+      // segments so prose and equations both render, in original document
+      // order — rendering only the extracted math blocks silently dropped
+      // every plain-text line from the live preview.
+      const textParts = body.split(MATH_BLOCK_RE);
+      const mathBlocks = body.match(MATH_BLOCK_RE) || [];
+
+      const pieces: string[] = [];
+      textParts.forEach((textPart, i) => {
+        const prose = textPart.replace(/\\\\/g, "\n").trim();
+        if (prose) {
+          const escaped = escapeHtml(prose).replace(/\n+/g, "<br/>");
+          pieces.push(`<p class="text-sm text-white/80 leading-relaxed mb-2">${escaped}</p>`);
+        }
+
+        const block = mathBlocks[i];
+        if (block) {
+          const formula = block.startsWith("\\[") ? block.slice(2, -2) : block;
+          try {
+            const parsed = katex.renderToString(formula.trim(), {
+              displayMode: true,
+              throwOnError: false,
+            });
+            pieces.push(`<div class="math-block py-4 overflow-x-auto">${parsed}</div>`);
+          } catch {
+            pieces.push(`<div class="text-red-400 text-xs py-2">KaTeX rendering error</div>`);
+          }
+        }
+      });
+
+      return pieces.join("");
     } catch (e) {
       return `<span class="text-red-400 text-xs">Error parsing LaTeX document format</span>`;
     }

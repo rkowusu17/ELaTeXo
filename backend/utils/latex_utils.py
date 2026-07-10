@@ -113,6 +113,14 @@ class LatexUtils:
         for old, new in replacements:
             latex = latex.replace(old, new)
 
+        # Strip \mathsf{...} font-style wrapping. Texo emits this when the
+        # source PDF renders a variable in a sans-serif font (e.g. Helvetica
+        # body text) — it's faithfully reproducing the glyph style it saw,
+        # but standard math typesetting uses italic serif for variables
+        # regardless of the source document's body font, so unwrap it back
+        # to a plain, unstyled token instead of carrying the style through.
+        latex = re.sub(r'\\mathsf\s*\{\s*([^{}]*?)\s*\}', r'\1', latex)
+
         latex = LatexUtils.wrap_text_runs(latex)
 
         return latex.strip()
