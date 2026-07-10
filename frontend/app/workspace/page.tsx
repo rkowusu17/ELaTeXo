@@ -103,7 +103,7 @@ export default function WorkspacePage() {
         {/* Support Link */}
         <div className="flex items-center gap-3">
           <a 
-            href="https://github.com" 
+            href="mailto:owusureginald@gmail.com" 
             target="_blank" 
             rel="noreferrer"
             className="text-white/40 hover:text-white transition-colors text-xs font-semibold flex items-center gap-1.5"

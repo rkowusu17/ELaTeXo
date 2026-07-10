@@ -73,7 +73,7 @@ export default function Footer() {
           </div>
 
           {/* Col 4: Newsletter */}
-          <div className="text-left">
+          {/* <div className="text-left">
             <h4 className="text-xs font-bold uppercase tracking-widest text-white/80 mb-4">Stay in the Loop</h4>
             <p className="text-sm text-white/40 leading-relaxed mb-4">
               Get updates on new model versions and local features.
@@ -88,17 +88,17 @@ export default function Footer() {
                 <Send className="w-4 h-4" />
               </button>
             </div>
-          </div>
+          </div> */}
 
         </div>
 
         {/* Bottom bar */}
         <div className="border-t border-white/5 pt-8 flex flex-col md:flex-row justify-between items-center text-xs text-white/35">
           <p>© {new Date().getFullYear()} ELaTeXo. All rights reserved.</p>
-          <div className="flex gap-6 mt-4 md:mt-0">
+          {/* <div className="flex gap-6 mt-4 md:mt-0">
             <a href="#" className="hover:text-white transition-colors">Privacy Policy</a>
             <a href="#" className="hover:text-white transition-colors">Terms of Service</a>
-          </div>
+          </div> */}
         </div>
 
       </div>

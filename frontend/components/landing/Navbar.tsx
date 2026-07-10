@@ -127,7 +127,7 @@ export default function Navbar() {
           {/* Actions */}
           <div className="hidden lg:flex items-center gap-3">
             <a
-              href="https://github.com"
+              href="https://github.com/rkowusu17"
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl transition-all"

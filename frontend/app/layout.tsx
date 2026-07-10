@@ -29,6 +29,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className="scroll-smooth">
+      <link rel="icon" href="/icon.svg" />
       <body className="antialiased">{children}</body>
     </html>
   );
